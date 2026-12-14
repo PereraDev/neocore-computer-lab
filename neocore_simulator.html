@@ -1,0 +1,1617 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>
+      NeoCore Computer Lab — Simulador de Arquitetura (Von Neumann / RISC)
+    </title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg-main: #0b1120;
+        --bg-card: #111827;
+        --bg-sub: #0f172a;
+        --border: #273449;
+        --text-main: #f8fafc;
+        --text-muted: #a7b4c6;
+        --cyan: #22d3ee;
+        --amber: #fbbf24;
+        --emerald: #34d399;
+        --phase: var(--cyan);
+      }
+
+      /* A cor da fase atual marca fase, barramento, registrador, sinal e memória */
+      body[data-phase="FETCH"] {
+        --phase: var(--amber);
+      }
+      body[data-phase="DECODE"] {
+        --phase: var(--emerald);
+      }
+      body[data-phase="EXECUTE"] {
+        --phase: var(--cyan);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html {
+        scroll-padding-top: 140px;
+      }
+
+      body {
+        font-family:
+          "Segoe UI",
+          system-ui,
+          -apple-system,
+          Roboto,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        background: var(--bg-main);
+        color: var(--text-main);
+        min-height: 100vh;
+        padding: 16px;
+        line-height: 1.45;
+      }
+
+      .mono {
+        font-family: "Consolas", "Fira Code", "Courier New", monospace;
+      }
+
+      header {
+        margin-bottom: 8px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .logo-badge {
+        width: 40px;
+        height: 40px;
+        flex: none;
+        border-radius: 8px;
+        background: var(--cyan);
+        color: var(--bg-main);
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 17px;
+      }
+      .brand h1 {
+        font-size: 1.25rem;
+      }
+      .brand h1 span {
+        font-size: 0.78rem;
+        font-weight: 400;
+        color: var(--text-muted);
+        margin-left: 6px;
+      }
+      .brand p {
+        font-size: 0.85rem;
+        color: var(--text-muted);
+      }
+
+      /* Controles e fases ficam visíveis ao rolar */
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--bg-main);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 0;
+        margin-bottom: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      select,
+      button,
+      input {
+        font: inherit;
+      }
+      select,
+      button,
+      input[type="number"] {
+        background: var(--bg-card);
+        color: var(--text-main);
+        border: 1px solid #475569;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      select:hover,
+      button:hover:not(:disabled) {
+        border-color: var(--text-main);
+      }
+      :focus-visible {
+        outline: 2px solid var(--text-main);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn-primary {
+        background: var(--cyan);
+        border-color: var(--cyan);
+        color: var(--bg-main);
+        font-weight: 700;
+      }
+
+      .speed-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+        margin-left: auto;
+      }
+      .speed-box input {
+        width: 100px;
+        accent-color: var(--cyan);
+      }
+
+      /* Fases do ciclo */
+      .stages {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+      }
+      .stage-pill {
+        border-top: 3px solid var(--border);
+        padding: 6px 10px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4px 12px;
+        color: var(--text-muted);
+      }
+      .stage-pill.active-fetch,
+      .stage-pill.active-decode,
+      .stage-pill.active-execute {
+        border-color: var(--phase);
+        background: color-mix(in srgb, var(--phase) 14%, transparent);
+        color: var(--text-main);
+      }
+      .stage-title {
+        font-weight: 700;
+        font-size: 0.92rem;
+      }
+      .stage-sub {
+        font-size: 0.78rem;
+        color: var(--text-muted);
+      }
+      .tag {
+        font-size: 0.75rem;
+        color: var(--text-muted);
+      }
+      .stage-pill .tag {
+        margin-left: auto;
+      }
+
+      .cycle-banner {
+        margin-bottom: 16px;
+      }
+      .explanation-box {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .explanation-text {
+        font-size: 1.05rem;
+        flex: 1 1 420px;
+        max-width: 90ch;
+      }
+      .clock-counter {
+        font-size: 0.85rem;
+        color: var(--text-muted);
+      }
+
+      /* Três colunas */
+      .arch-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.75fr) minmax(
+            0,
+            1.2fr
+          );
+        align-items: start;
+        gap: 12px;
+      }
+      .panel {
+        background: var(--bg-card);
+        border-radius: 10px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .panel-header h2 {
+        font-size: 1.05rem;
+      }
+      .sub-box {
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+      }
+      .sub-title {
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 4px 8px;
+      }
+      .sub-title span + span {
+        font-weight: 400;
+        font-size: 0.78rem;
+        color: var(--text-muted);
+      }
+      .hint {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+      }
+
+      /* Registradores */
+      .reg-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .reg-card {
+        background: var(--bg-main);
+        border-radius: 6px;
+        padding: 8px 10px;
+      }
+      .reg-card.full-span {
+        grid-column: span 2;
+      }
+      .reg-top {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0 8px;
+        font-size: 0.76rem;
+        color: var(--text-muted);
+      }
+      .reg-val {
+        font-size: 1.2rem;
+        font-weight: 700;
+      }
+
+      .reg-card.glow-cyan,
+      .reg-card.glow-amber,
+      .reg-card.glow-emerald,
+      .sig-pill.on {
+        outline: 2px solid var(--phase);
+        background: color-mix(in srgb, var(--phase) 18%, var(--bg-main));
+        color: var(--text-main);
+      }
+
+      /* UC e ULA */
+      .signal-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .sig-pill {
+        font-size: 0.76rem;
+        padding: 3px 7px;
+        border-radius: 4px;
+        background: var(--bg-main);
+        color: var(--text-muted);
+      }
+      .sig-pill.on {
+        font-weight: 700;
+      }
+      .alu-diagram {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        gap: 8px;
+        align-items: center;
+        text-align: center;
+      }
+      .alu-operand {
+        background: var(--bg-main);
+        border-radius: 6px;
+        padding: 6px;
+        font-size: 1.1rem;
+      }
+      .alu-operand .hint {
+        font-size: 0.74rem;
+      }
+      .alu-op-badge {
+        font-weight: 700;
+        padding: 6px 10px;
+      }
+      .alu-result-bar {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.9rem;
+      }
+      .flags {
+        display: flex;
+        gap: 6px;
+      }
+      .flag {
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.76rem;
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+      }
+      .flag.active {
+        border-color: var(--text-main);
+        color: var(--text-main);
+        font-weight: 700;
+      }
+
+      /* Barramentos */
+      .bus-lane {
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+      }
+      .bus-track {
+        height: 6px;
+        background: var(--bg-main);
+        border-radius: 999px;
+        margin: 8px 0;
+        overflow: hidden;
+      }
+      .bus-pulse {
+        width: 40%;
+        height: 100%;
+        opacity: 0;
+      }
+      .bus-value {
+        background: var(--bg-main);
+        border-radius: 6px;
+        padding: 8px;
+        font-size: 0.85rem;
+        text-align: center;
+        color: var(--text-muted);
+      }
+      .bus-lane.active-amber .bus-pulse,
+      .bus-lane.active-cyan .bus-pulse,
+      .bus-lane.active-emerald .bus-pulse {
+        background: var(--phase);
+        opacity: 1;
+        animation: flowRight 1.1s infinite linear;
+      }
+      .bus-lane.active-cyan .bus-pulse {
+        animation: flowBi 1.1s infinite ease-in-out;
+      }
+      .bus-lane.active-amber .bus-value,
+      .bus-lane.active-cyan .bus-value,
+      .bus-lane.active-emerald .bus-value {
+        outline: 2px solid var(--phase);
+        color: var(--text-main);
+        font-weight: 700;
+      }
+      @keyframes flowRight {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @keyframes flowBi {
+        0%,
+        100% {
+          transform: translateX(0);
+        }
+        50% {
+          transform: translateX(150%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bus-lane .bus-pulse {
+          animation: none !important;
+          width: 100%;
+        }
+      }
+      .note {
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+        font-size: 0.8rem;
+        color: var(--text-muted);
+      }
+      .note strong {
+        color: var(--text-main);
+      }
+
+      /* Cache e RAM */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+      }
+      th,
+      td {
+        padding: 3px 6px;
+        text-align: left;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--text-muted);
+        font-weight: 400;
+        font-size: 0.76rem;
+      }
+      #ramTableBody tr:nth-child(9) td {
+        border-top: 2px solid var(--text-muted);
+      }
+      tr.row-active,
+      tr.row-hit,
+      tr.row-miss {
+        background: color-mix(in srgb, var(--phase) 22%, transparent);
+        outline: 2px solid var(--phase);
+        outline-offset: -2px;
+      }
+      .table-scroll {
+        overflow-x: auto;
+      }
+      .legend-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        font-size: 0.76rem;
+        color: var(--text-muted);
+        margin-bottom: 6px;
+      }
+
+      /* E/S e SSD */
+      .io-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .io-port .hint {
+        margin-bottom: 4px;
+      }
+      .io-port input {
+        width: 100%;
+        text-align: center;
+        font-size: 1.1rem;
+      }
+      .led-display {
+        background: #040811;
+        border-radius: 8px;
+        padding: 6px;
+        text-align: center;
+        color: var(--cyan);
+        font-size: 1.4rem;
+        font-weight: 800;
+      }
+      .ssd-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* Log */
+      .log-panel {
+        margin-top: 12px;
+        background: var(--bg-card);
+        border-radius: 10px;
+        padding: 14px;
+      }
+      .log-list {
+        max-height: 180px;
+        overflow-y: auto;
+        font-size: 0.82rem;
+      }
+      .log-item {
+        padding: 4px 0;
+        border-top: 1px solid var(--border);
+      }
+      .log-item span.badge-step {
+        color: var(--text-muted);
+        margin-right: 6px;
+      }
+
+      @media (max-width: 1180px) {
+        .arch-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 700px) {
+        body {
+          padding: 10px;
+        }
+        .stage-sub,
+        .stage-pill .tag {
+          display: none;
+        }
+        .stage-title {
+          font-size: 0.72rem;
+        }
+        .stage-pill {
+          padding: 4px;
+        }
+        .controls {
+          gap: 6px;
+        }
+        select {
+          flex: 1 1 100%;
+        }
+        select,
+        button {
+          padding: 6px 10px;
+          font-size: 0.8rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- CABEÇALHO -->
+    <header>
+      <div class="brand">
+        <div class="logo-badge mono">NC</div>
+        <div>
+          <h1>NeoCore Computer Lab <span>v1.0 PoC</span></h1>
+          <p>
+            Simulador Didático da Arquitetura Interna • Von Neumann / RISC (16
+            bits)
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="controls">
+        <select id="programSelect" title="Selecionar Programa">
+          <option value="prog1">Programa 1: Entrada + Soma + Saída</option>
+          <option value="prog2">Programa 2: Subtração e Comparação</option>
+        </select>
+
+        <button id="btnStep" class="btn-primary">Próximo Passo (Clock)</button>
+        <button id="btnAuto">Executar Automático</button>
+        <button id="btnPause" disabled>Pausar</button>
+        <button id="btnReset">Reiniciar</button>
+
+        <div class="speed-box">
+          <label for="speedRange">Velocidade:</label>
+          <input
+            type="range"
+            id="speedRange"
+            min="400"
+            max="2200"
+            step="200"
+            value="1200"
+          />
+        </div>
+      </div>
+
+      <div class="stages">
+        <div class="stage-pill" id="stageFetch">
+          <div>
+            <div class="stage-title">1. Busca (Fetch)</div>
+            <div class="stage-sub">PC → MAR → Cache/RAM → MDR → IR</div>
+          </div>
+          <span class="tag mono" id="tagFetch">Aguardando</span>
+        </div>
+
+        <div class="stage-pill" id="stageDecode">
+          <div>
+            <div class="stage-title">2. Decodificação (Decode)</div>
+            <div class="stage-sub">UC interpreta Opcode e gera sinais</div>
+          </div>
+          <span class="tag mono" id="tagDecode">Aguardando</span>
+        </div>
+
+        <div class="stage-pill" id="stageExecute">
+          <div>
+            <div class="stage-title">3. Execução (Execute)</div>
+            <div class="stage-sub">ULA / Memória / E/S efetivam operação</div>
+          </div>
+          <span class="tag mono" id="tagExecute">Aguardando</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BARRA DE STATUS DO CICLO DE MÁQUINA -->
+    <section class="cycle-banner">
+      <div class="explanation-box">
+        <div class="explanation-text" id="explanationText" aria-live="polite">
+          Sistema pronto. Clique em
+          <strong>"Próximo Passo (Clock)"</strong> para iniciar a busca da
+          primeira instrução no endereço <span class="mono">0x00</span>.
+        </div>
+        <div class="clock-counter mono" id="clockDisplay">
+          Ciclo de Clock: 0 | Estado: PRONTO
+        </div>
+      </div>
+    </section>
+
+    <!-- DIAGRAMA ARQUITETURAL INTERATIVO -->
+    <main class="arch-grid">
+      <!-- COLUNA 1: CPU -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Unidade Central de Processamento (CPU)</h2>
+          <span class="tag mono">RISC 16-BIT</span>
+        </div>
+
+        <!-- Registradores -->
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Registradores Internos (Topo da Hierarquia)</span>
+            <span class="mono">Alta Velocidade</span>
+          </div>
+          <div class="reg-grid">
+            <div class="reg-card" id="reg-PC">
+              <div class="reg-top">
+                <span>PC (Program Counter)</span
+                ><span class="mono">End. Próx.</span>
+              </div>
+              <div class="reg-val mono" id="val-PC">0x00 (0)</div>
+            </div>
+            <div class="reg-card" id="reg-MAR">
+              <div class="reg-top">
+                <span>MAR (Address Reg.)</span
+                ><span class="mono">End. Atual</span>
+              </div>
+              <div class="reg-val mono" id="val-MAR">0x00 (0)</div>
+            </div>
+            <div class="reg-card" id="reg-MDR">
+              <div class="reg-top">
+                <span>MDR (Data Reg.)</span><span class="mono">Buffer</span>
+              </div>
+              <div class="reg-val mono" id="val-MDR">0x0000 (0)</div>
+            </div>
+            <div class="reg-card" id="reg-ACC">
+              <div class="reg-top">
+                <span>ACC / R1 (Acumulador)</span
+                ><span class="mono">Dado ULA</span>
+              </div>
+              <div class="reg-val mono" id="val-ACC">0x0000 (0)</div>
+            </div>
+            <div class="reg-card full-span" id="reg-IR">
+              <div class="reg-top">
+                <span>IR (Instruction Register)</span
+                ><span class="mono">Instrução Atual (16 bits)</span>
+              </div>
+              <div class="reg-val mono" id="val-IR">0x0000 — NOP</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unidade de Controle -->
+        <div class="sub-box" id="box-UC">
+          <div class="sub-title">
+            <span>Unidade de Controle (UC) & Decodificador</span>
+            <span class="mono">Supervisão</span>
+          </div>
+          <div class="hint">
+            Decodificação:
+            <span class="mono" id="ucDecodeInfo"
+              >Aguardando instrução no IR...</span
+            >
+          </div>
+          <div class="signal-badges">
+            <span class="sig-pill mono" id="sig-MEM_READ">MEM_READ</span>
+            <span class="sig-pill mono" id="sig-MEM_WRITE">MEM_WRITE</span>
+            <span class="sig-pill mono" id="sig-REG_LOAD">REG_LOAD</span>
+            <span class="sig-pill mono" id="sig-ALU_OP">ALU_OP</span>
+            <span class="sig-pill mono" id="sig-IO_IN">IO_IN</span>
+            <span class="sig-pill mono" id="sig-IO_OUT">IO_OUT</span>
+          </div>
+        </div>
+
+        <!-- ULA -->
+        <div class="sub-box" id="box-ALU">
+          <div class="sub-title">
+            <span>Unidade Lógica e Aritmética (ULA / ALU)</span>
+            <span class="mono">Cálculo & Lógica</span>
+          </div>
+          <div class="alu-diagram">
+            <div class="alu-operand">
+              <div class="hint">Operando A (ACC)</div>
+              <div class="mono" style="font-weight: 700" id="aluOpA">0</div>
+            </div>
+            <div class="alu-op-badge mono" id="aluSymbol">IDLE</div>
+            <div class="alu-operand">
+              <div class="hint">Operando B (MDR)</div>
+              <div class="mono" style="font-weight: 700" id="aluOpB">0</div>
+            </div>
+          </div>
+          <div class="alu-result-bar">
+            <div>
+              Resultado ULA: <strong class="mono" id="aluResult">0</strong>
+            </div>
+            <div class="flags">
+              <span class="flag mono" id="flagZero">ZERO: 0</span>
+              <span class="flag mono" id="flagCarry">NEG/CARRY: 0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- COLUNA 2: BARRAMENTOS DO SISTEMA -->
+      <section class="panel bus-column">
+        <div class="panel-header">
+          <h2>Barramentos</h2>
+          <span class="tag mono">INTERCONEXÃO</span>
+        </div>
+
+        <!-- Barramento de Endereços -->
+        <div class="bus-lane" id="busAddress">
+          <div class="sub-title">
+            <span>Barramento de Endereços</span>
+            <span class="mono">CPU ➔ Mem/E/S</span>
+          </div>
+          <div class="hint">Unidirecional • Define origem/destino físico</div>
+          <div class="bus-track"><div class="bus-pulse"></div></div>
+          <div class="bus-value mono" id="busAddrVal">INATIVO (0x00)</div>
+        </div>
+
+        <!-- Barramento de Dados -->
+        <div class="bus-lane" id="busData">
+          <div class="sub-title">
+            <span>Barramento de Dados</span>
+            <span class="mono">CPU ⇄ Mem/E/S</span>
+          </div>
+          <div class="hint">
+            Bidirecional (16 bits) • Transporta instruções e valores
+          </div>
+          <div class="bus-track"><div class="bus-pulse"></div></div>
+          <div class="bus-value mono" id="busDataVal">INATIVO (0x0000)</div>
+        </div>
+
+        <!-- Barramento de Controle -->
+        <div class="bus-lane" id="busControl">
+          <div class="sub-title">
+            <span>Barramento de Controle</span>
+            <span class="mono">UC ➔ Sistema</span>
+          </div>
+          <div class="hint">Sincroniza leitura, escrita, clock e E/S</div>
+          <div class="bus-track"><div class="bus-pulse"></div></div>
+          <div class="bus-value mono" id="busCtrlVal">AGUARDANDO CLOCK</div>
+        </div>
+
+        <div class="note">
+          <strong>Nota Arquitetural (Von Neumann):</strong><br />
+          Como instruções e dados compartilham o mesmo barramento de dados, a
+          busca da instrução (<em>Fetch</em>) e a leitura do operando
+          (<em>Execute</em>) ocorrem em momentos distintos.
+        </div>
+      </section>
+
+      <!-- COLUNA 3: HIERARQUIA DE MEMÓRIA E E/S -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Hierarquia de Memória & E/S</h2>
+          <span class="tag mono">VON NEUMANN</span>
+        </div>
+
+        <!-- Cache L1 -->
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Memória Cache L1 (4 Linhas • Mapeamento Direto)</span>
+            <span class="mono" id="cacheStats">Hits: 0 | Misses: 0</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Linha</th>
+                <th>Tag (End.)</th>
+                <th>Conteúdo</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="cacheTableBody" class="mono"></tbody>
+          </table>
+        </div>
+
+        <!-- Memória Principal RAM -->
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Memória Principal (RAM • 16 Posições)</span>
+            <span class="mono" id="cacheLastEvent">Pronta</span>
+          </div>
+          <div class="legend-row">
+            <span>Programa (0x00–0x07)</span>
+            <span>Dados (0x08–0x0F)</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>End.</th>
+                  <th>Tipo</th>
+                  <th>Valor Hex</th>
+                  <th>Mnemônico / Decimal</th>
+                </tr>
+              </thead>
+              <tbody id="ramTableBody" class="mono"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Armazenamento Secundário (SSD) -->
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Armazenamento Secundário (SSD • Não Volátil)</span>
+            <span class="mono" id="ssdStatus">Imagem Salva</span>
+          </div>
+          <div class="ssd-bar">
+            <span class="hint">Transfere bloco do disco para a RAM:</span>
+            <button id="btnLoadSSD">Carregar Programa do SSD para RAM</button>
+          </div>
+        </div>
+
+        <!-- Dispositivos de Entrada e Saída -->
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Dispositivos de Entrada e Saída (E/S)</span>
+            <span class="mono">Portas Mapeadas</span>
+          </div>
+          <div class="io-grid">
+            <div class="io-port">
+              <div class="hint">
+                Entrada (Teclado • Porta <span class="mono">0xF0</span>)
+              </div>
+              <input
+                type="number"
+                id="inputPortVal"
+                value="5"
+                min="0"
+                max="255"
+                aria-label="Valor da porta de entrada"
+              />
+            </div>
+
+            <div class="io-port">
+              <div class="hint">
+                Saída (Display • Porta <span class="mono">0xF1</span>)
+              </div>
+              <div class="led-display mono" id="outputPortVal">--</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- LOG DE EXECUÇÃO PASSO A PASSO -->
+    <section class="log-panel">
+      <div class="sub-title">
+        <span
+          >Log de Execução Passo a Passo (Histórico de Micro-Operações)</span
+        >
+        <span class="mono">Acompanhe cada transição do ciclo</span>
+      </div>
+      <div class="log-list mono" id="logList"></div>
+    </section>
+
+    <script>
+      // =========================================================================
+      // DEFINIÇÃO DA ARQUITETURA NEOCORE 16-BIT (VON NEUMANN / RISC DIDÁTICO)
+      // Formato da Instrução (16 bits): [4 bits Opcode] [12 bits Operando/Endereço]
+      // Opcodes:
+      // 0x1: IN    -> Lê valor da Porta de Entrada 0xF0 para ACC
+      // 0x2: LOAD  -> Carrega valor da Memória [End] para ACC
+      // 0x3: ADD   -> Soma valor da Memória [End] ao ACC via ULA
+      // 0x4: SUB   -> Subtrai valor da Memória [End] do ACC via ULA
+      // 0x5: CMP   -> Compara ACC com Memória [End] via ULA (atualiza flags)
+      // 0x6: STORE -> Grava valor do ACC na Memória [End] (Write-Through Cache+RAM)
+      // 0x7: OUT   -> Envia valor do ACC para Porta de Saída 0xF1
+      // 0xF: HALT  -> Encerra a execução do programa
+      // =========================================================================
+
+      const OPCODES = {
+        0x1: { name: "IN", desc: "Lê dispositivo de entrada (0xF0) para ACC" },
+        0x2: { name: "LOAD", desc: "Carrega dado da memória para ACC" },
+        0x3: { name: "ADD", desc: "Soma dado da memória ao ACC na ULA" },
+        0x4: { name: "SUB", desc: "Subtrai dado da memória do ACC na ULA" },
+        0x5: { name: "CMP", desc: "Compara ACC com dado da memória na ULA" },
+        0x6: { name: "STORE", desc: "Armazena valor do ACC na memória" },
+        0x7: {
+          name: "OUT",
+          desc: "Envia valor do ACC para dispositivo de saída (0xF1)",
+        },
+        0xf: { name: "HALT", desc: "Interrompe o ciclo de instrução (Fim)" },
+      };
+
+      const PROGRAMS = {
+        prog1: {
+          name: "Programa 1: Entrada + Soma + Saída",
+          memory: [
+            0x10f0, // 0x00: IN 0xF0
+            0x3008, // 0x01: ADD [0x08]
+            0x6009, // 0x02: STORE [0x09]
+            0x70f1, // 0x03: OUT 0xF1
+            0xf000, // 0x04: HALT
+            0x0000, // 0x05: NOP
+            0x0000, // 0x06: NOP
+            0x0000, // 0x07: NOP
+            3, // 0x08: Dado inicial = 3
+            0, // 0x09: Resultado armazenado
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+          ],
+        },
+        prog2: {
+          name: "Programa 2: Subtração e Comparação",
+          memory: [
+            0x2008, // 0x00: LOAD [0x08] (Carrega 10)
+            0x4009, // 0x01: SUB [0x09]  (Subtrai 4 -> 6)
+            0x500a, // 0x02: CMP [0x0A]  (Compara com 6 -> Flag ZERO=1)
+            0x600b, // 0x03: STORE [0x0B] (Salva 6 em 0x0B)
+            0x70f1, // 0x04: OUT 0xF1    (Exibe 6)
+            0xf000, // 0x05: HALT
+            0x0000, // 0x06
+            0x0000, // 0x07
+            10, // 0x08: Dado A = 10
+            4, // 0x09: Dado B = 4
+            6, // 0x0A: Referência = 6
+            0, // 0x0B: Resultado
+            0,
+            0,
+            0,
+            0,
+          ],
+        },
+      };
+
+      // Estado da Máquina
+      let state = {
+        PC: 0,
+        MAR: 0,
+        MDR: 0,
+        IR: 0,
+        ACC: 0,
+        phase: "FETCH", // FETCH -> DECODE -> EXECUTE
+        clock: 0,
+        halted: false,
+        ram: new Array(16).fill(0),
+        cache: [
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+        ],
+        hits: 0,
+        misses: 0,
+        zeroFlag: 0,
+        negFlag: 0,
+        decoded: null,
+        autoTimer: null,
+      };
+
+      // Utilitários de formatação
+      const toHex8 = (n) =>
+        "0x" + (n & 0xff).toString(16).toUpperCase().padStart(2, "0");
+      const toHex16 = (n) =>
+        "0x" + (n & 0xffff).toString(16).toUpperCase().padStart(4, "0");
+
+      function disassemble(word, isDataZone) {
+        if (isDataZone) return `Dado: ${word}`;
+        if (word === 0) return "NOP (Vazio)";
+        const op = (word >> 12) & 0xf;
+        const operand = word & 0x0fff;
+        const info = OPCODES[op];
+        if (!info) return `DATA (${word})`;
+        if (op === 0xf) return "HALT";
+        if (op === 0x1 || op === 0x7) return `${info.name} ${toHex8(operand)}`;
+        return `${info.name} [${toHex8(operand)}]`;
+      }
+
+      function addLog(stepLabel, message) {
+        const logList = document.getElementById("logList");
+        const item = document.createElement("div");
+        item.className = "log-item";
+        item.innerHTML = `<span class="badge-step">[Clock ${state.clock} • ${stepLabel}]</span> ${message}`;
+        logList.prepend(item);
+      }
+
+      // Acesso à Memória via Cache L1 (Mapeamento Direto: linha = addr % 4)
+      function memoryRead(addr) {
+        const lineIdx = addr % 4;
+        const line = state.cache[lineIdx];
+        let status = "MISS";
+
+        if (line.valid && line.tag === addr) {
+          state.hits++;
+          status = "HIT";
+        } else {
+          state.misses++;
+          line.valid = true;
+          line.tag = addr;
+          line.value = state.ram[addr];
+          status = "MISS";
+        }
+
+        renderCache(lineIdx, status);
+        renderRAM(addr);
+        document.getElementById("cacheLastEvent").textContent =
+          `End. ${toHex8(addr)} → CACHE ${status}`;
+        document.getElementById("cacheLastEvent").style.color =
+          status === "HIT" ? "var(--emerald)" : "var(--amber)";
+        return { value: line.value, status };
+      }
+
+      function memoryWrite(addr, val) {
+        // Política Write-Through: atualiza Cache L1 e RAM simultaneamente
+        state.ram[addr] = val;
+        const lineIdx = addr % 4;
+        state.cache[lineIdx] = { valid: true, tag: addr, value: val };
+        renderCache(lineIdx, "HIT");
+        renderRAM(addr);
+        document.getElementById("cacheLastEvent").textContent =
+          `Escrita ${toHex8(addr)} (Write-Through)`;
+        document.getElementById("cacheLastEvent").style.color = "var(--cyan)";
+      }
+
+      // Limpa destaques visuais temporários
+      function clearHighlights() {
+        ["reg-PC", "reg-MAR", "reg-MDR", "reg-IR", "reg-ACC"].forEach((id) => {
+          document
+            .getElementById(id)
+            .classList.remove("glow-cyan", "glow-amber", "glow-emerald");
+        });
+        [
+          "MEM_READ",
+          "MEM_WRITE",
+          "REG_LOAD",
+          "ALU_OP",
+          "IO_IN",
+          "IO_OUT",
+        ].forEach((sig) => {
+          document.getElementById("sig-" + sig).classList.remove("on");
+        });
+        document.getElementById("busAddress").classList.remove("active-amber");
+        document.getElementById("busData").classList.remove("active-cyan");
+        document
+          .getElementById("busControl")
+          .classList.remove("active-emerald");
+        document.getElementById("busAddrVal").textContent = "INATIVO (0x00)";
+        document.getElementById("busDataVal").textContent = "INATIVO (0x0000)";
+        document.getElementById("busCtrlVal").textContent = "AGUARDANDO CLOCK";
+      }
+
+      function setSignals(list) {
+        list.forEach((sig) =>
+          document.getElementById("sig-" + sig).classList.add("on"),
+        );
+      }
+
+      function updateStageBanner(activePhase) {
+        const stages = {
+          FETCH: { el: "stageFetch", tag: "tagFetch", cls: "active-fetch" },
+          DECODE: { el: "stageDecode", tag: "tagDecode", cls: "active-decode" },
+          EXECUTE: {
+            el: "stageExecute",
+            tag: "tagExecute",
+            cls: "active-execute",
+          },
+        };
+
+        document.body.dataset.phase = activePhase;
+
+        Object.keys(stages).forEach((k) => {
+          const s = stages[k];
+          const dom = document.getElementById(s.el);
+          const tag = document.getElementById(s.tag);
+          dom.classList.remove(
+            "active-fetch",
+            "active-decode",
+            "active-execute",
+          );
+          if (k === activePhase && !state.halted) {
+            dom.classList.add(s.cls);
+            tag.textContent = "Ativa agora";
+          } else {
+            tag.textContent = state.halted ? "Concluído" : "Aguardando";
+          }
+        });
+      }
+
+      function updateRegistersUI() {
+        document.getElementById("val-PC").textContent =
+          `${toHex8(state.PC)} (${state.PC})`;
+        document.getElementById("val-MAR").textContent =
+          `${toHex8(state.MAR)} (${state.MAR})`;
+        document.getElementById("val-MDR").textContent =
+          `${toHex16(state.MDR)} (${state.MDR})`;
+        document.getElementById("val-ACC").textContent =
+          `${toHex16(state.ACC)} (${state.ACC})`;
+        document.getElementById("val-IR").textContent =
+          `${toHex16(state.IR)} — ${disassemble(state.IR, false)}`;
+        document.getElementById("clockDisplay").textContent =
+          `Ciclo de Clock: ${state.clock} | Estado: ${state.halted ? "HALT (FINALIZADO)" : state.phase}`;
+      }
+
+      function renderCache(highlightLine = -1, status = "") {
+        const tbody = document.getElementById("cacheTableBody");
+        tbody.innerHTML = "";
+        state.cache.forEach((line, idx) => {
+          const tr = document.createElement("tr");
+          if (idx === highlightLine) {
+            tr.className = status === "HIT" ? "row-hit" : "row-miss";
+          }
+          tr.innerHTML = `
+          <td>L${idx}</td>
+          <td>${line.valid ? toHex8(line.tag) : "--"}</td>
+          <td>${line.valid ? toHex16(line.value) : "--"}</td>
+          <td>${idx === highlightLine ? status : line.valid ? "VÁLIDA" : "VAZIA"}</td>
+        `;
+          tbody.appendChild(tr);
+        });
+        document.getElementById("cacheStats").textContent =
+          `Hits: ${state.hits} | Misses: ${state.misses}`;
+      }
+
+      function renderRAM(highlightAddr = -1) {
+        const tbody = document.getElementById("ramTableBody");
+        tbody.innerHTML = "";
+        state.ram.forEach((val, addr) => {
+          const isDataZone = addr >= 8;
+          const tr = document.createElement("tr");
+          tr.className = isDataZone ? "ram-data" : "ram-prog";
+          if (addr === highlightAddr) tr.classList.add("row-active");
+          tr.innerHTML = `
+          <td>${toHex8(addr)}</td>
+          <td>${isDataZone ? "DADO" : "PROG"}</td>
+          <td>${toHex16(val)}</td>
+          <td>${disassemble(val, isDataZone)}</td>
+        `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      // =========================================================================
+      // MOTOR DO CICLO DE INSTRUÇÃO (FETCH -> DECODE -> EXECUTE)
+      // =========================================================================
+      function stepClock() {
+        if (state.halted) return;
+        state.clock++;
+        clearHighlights();
+
+        // 1. ETAPA DE BUSCA (FETCH)
+        if (state.phase === "FETCH") {
+          updateStageBanner("FETCH");
+
+          // PC -> MAR
+          state.MAR = state.PC;
+          const { value, status } = memoryRead(state.MAR);
+          state.MDR = value;
+          state.IR = state.MDR;
+          const oldPC = state.PC;
+          state.PC = (state.PC + 1) & 0x0f;
+
+          // Destaques visuais
+          document.getElementById("reg-PC").classList.add("glow-amber");
+          document.getElementById("reg-MAR").classList.add("glow-amber");
+          document.getElementById("reg-MDR").classList.add("glow-cyan");
+          document.getElementById("reg-IR").classList.add("glow-cyan");
+
+          setSignals(["MEM_READ", "REG_LOAD"]);
+          document.getElementById("busAddress").classList.add("active-amber");
+          document.getElementById("busAddrVal").textContent =
+            `ENDEREÇO: ${toHex8(state.MAR)} (CPU ➔ Mem)`;
+          document.getElementById("busData").classList.add("active-cyan");
+          document.getElementById("busDataVal").textContent =
+            `INSTRUÇÃO: ${toHex16(state.IR)} (Mem ➔ CPU)`;
+          document.getElementById("busControl").classList.add("active-emerald");
+          document.getElementById("busCtrlVal").textContent =
+            "MEM_READ + REG_LOAD";
+
+          const msg = `<strong>BUSCA (FETCH):</strong> PC (${toHex8(oldPC)}) foi copiado para MAR. Cache L1 teve <strong>${status}</strong>. A instrução <span class="mono">${toHex16(state.IR)}</span> (${disassemble(state.IR, false)}) veio pelo Barramento de Dados para MDR e IR. PC incrementado para ${toHex8(state.PC)}.`;
+          document.getElementById("explanationText").innerHTML = msg;
+          addLog(
+            "FETCH",
+            `Buscou ${disassemble(state.IR, false)} em ${toHex8(oldPC)} (${status}). PC → ${toHex8(state.PC)}`,
+          );
+
+          state.phase = "DECODE";
+        }
+
+        // 2. ETAPA DE DECODIFICAÇÃO (DECODE)
+        else if (state.phase === "DECODE") {
+          updateStageBanner("DECODE");
+
+          const opcode = (state.IR >> 12) & 0xf;
+          const operand = state.IR & 0x0fff;
+          const opInfo = OPCODES[opcode] || {
+            name: "NOP",
+            desc: "Sem operação",
+          };
+          state.decoded = { opcode, operand, opInfo };
+
+          document.getElementById("reg-IR").classList.add("glow-emerald");
+          document.getElementById("busControl").classList.add("active-emerald");
+          document.getElementById("busCtrlVal").textContent =
+            `DECODE: OPCODE 0x${opcode.toString(16).toUpperCase()} (${opInfo.name})`;
+
+          const binOp = opcode.toString(2).padStart(4, "0");
+          document.getElementById("ucDecodeInfo").innerHTML =
+            `Opcode <strong>${binOp} (${opInfo.name})</strong> | Operando <strong>${toHex8(operand)}</strong>`;
+
+          // Prepara sinais que serão disparados na execução
+          let previewSignals = [];
+          if (opcode === 0x1) previewSignals = ["IO_IN", "REG_LOAD"];
+          if (opcode === 0x2) previewSignals = ["MEM_READ", "REG_LOAD"];
+          if (opcode === 0x3 || opcode === 0x4 || opcode === 0x5)
+            previewSignals = ["MEM_READ", "ALU_OP"];
+          if (opcode === 0x6) previewSignals = ["MEM_WRITE"];
+          if (opcode === 0x7) previewSignals = ["IO_OUT"];
+          setSignals(previewSignals);
+
+          const msg = `<strong>DECODIFICAÇÃO (DECODE):</strong> A Unidade de Controle (UC) leu IR (<span class="mono">${toHex16(state.IR)}</span>), identificou a operação <strong>${opInfo.name}</strong> (${opInfo.desc}) e preparou os sinais de controle.`;
+          document.getElementById("explanationText").innerHTML = msg;
+          addLog(
+            "DECODE",
+            `UC decodificou ${opInfo.name} com operando ${toHex8(operand)}.`,
+          );
+
+          state.phase = "EXECUTE";
+        }
+
+        // 3. ETAPA DE EXECUÇÃO (EXECUTE)
+        else if (state.phase === "EXECUTE") {
+          updateStageBanner("EXECUTE");
+          const { opcode, operand } = state.decoded;
+
+          if (opcode === 0x1) {
+            // IN 0xF0
+            const inPort = document.getElementById("inputPortVal");
+            const inVal = Math.min(
+              255,
+              Math.max(0, parseInt(inPort.value, 10) || 0),
+            );
+            inPort.value = inVal; // mostra o valor realmente lido
+            state.MAR = operand;
+            state.MDR = inVal;
+            state.ACC = inVal;
+
+            document.getElementById("reg-ACC").classList.add("glow-cyan");
+            document.getElementById("reg-MDR").classList.add("glow-cyan");
+            setSignals(["IO_IN", "REG_LOAD"]);
+
+            document.getElementById("busAddress").classList.add("active-amber");
+            document.getElementById("busAddrVal").textContent =
+              `PORTA E/S: ${toHex8(operand)}`;
+            document.getElementById("busData").classList.add("active-cyan");
+            document.getElementById("busDataVal").textContent =
+              `DADO ENTRADA: ${inVal} (Teclado ➔ ACC)`;
+            document
+              .getElementById("busControl")
+              .classList.add("active-emerald");
+            document.getElementById("busCtrlVal").textContent =
+              "IO_IN + REG_LOAD";
+
+            const msg = `<strong>EXECUÇÃO (IN):</strong> A CPU endereçou a Porta de Entrada <span class="mono">0xF0</span>, capturou o valor <strong>${inVal}</strong> pelo Barramento de Dados e gravou no Acumulador (ACC).`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog("EXECUTE", `IN 0xF0 leu valor ${inVal} para ACC.`);
+          } else if (opcode === 0x2) {
+            // LOAD [addr]
+            state.MAR = operand;
+            const { value, status } = memoryRead(state.MAR);
+            state.MDR = value;
+            state.ACC = value;
+
+            document.getElementById("reg-MAR").classList.add("glow-amber");
+            document.getElementById("reg-MDR").classList.add("glow-cyan");
+            document.getElementById("reg-ACC").classList.add("glow-cyan");
+            setSignals(["MEM_READ", "REG_LOAD"]);
+
+            document.getElementById("busAddress").classList.add("active-amber");
+            document.getElementById("busAddrVal").textContent =
+              `ENDEREÇO: ${toHex8(operand)}`;
+            document.getElementById("busData").classList.add("active-cyan");
+            document.getElementById("busDataVal").textContent =
+              `DADO: ${value} (Mem ➔ ACC)`;
+            document
+              .getElementById("busControl")
+              .classList.add("active-emerald");
+            document.getElementById("busCtrlVal").textContent =
+              "MEM_READ + REG_LOAD";
+
+            const msg = `<strong>EXECUÇÃO (LOAD):</strong> Leu o valor <strong>${value}</strong> do endereço <span class="mono">${toHex8(operand)}</span> (Cache ${status}) e carregou em ACC.`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog(
+              "EXECUTE",
+              `LOAD [${toHex8(operand)}] carregou ${value} em ACC (${status}).`,
+            );
+          } else if (opcode === 0x3 || opcode === 0x4 || opcode === 0x5) {
+            // ADD / SUB / CMP
+            state.MAR = operand;
+            const { value, status } = memoryRead(state.MAR);
+            state.MDR = value;
+
+            const opA = state.ACC;
+            const opB = state.MDR;
+            let res = 0;
+            let symbol = "+";
+
+            if (opcode === 0x3) {
+              res = opA + opB;
+              symbol = "ADD (+)";
+            }
+            if (opcode === 0x4) {
+              res = opA - opB;
+              symbol = "SUB (-)";
+            }
+            if (opcode === 0x5) {
+              res = opA - opB;
+              symbol = "CMP (A-B)";
+            }
+
+            // NEG (resultado negativo) ou CARRY (não cabe em 16 bits, o valor dá a volta)
+            const carry = res > 0xffff;
+            if (carry) res &= 0xffff;
+            if (opcode !== 0x5) state.ACC = res;
+
+            state.zeroFlag = res === 0 ? 1 : 0;
+            state.negFlag = res < 0 || carry ? 1 : 0;
+
+            document.getElementById("aluOpA").textContent = opA;
+            document.getElementById("aluOpB").textContent = opB;
+            document.getElementById("aluSymbol").textContent = symbol;
+            document.getElementById("aluResult").textContent = res;
+            document.getElementById("flagZero").textContent =
+              `ZERO: ${state.zeroFlag}`;
+            document
+              .getElementById("flagZero")
+              .classList.toggle("active", state.zeroFlag === 1);
+            document.getElementById("flagCarry").textContent =
+              `NEG/CARRY: ${state.negFlag}`;
+            document
+              .getElementById("flagCarry")
+              .classList.toggle("active", state.negFlag === 1);
+
+            document.getElementById("reg-MAR").classList.add("glow-amber");
+            document.getElementById("reg-MDR").classList.add("glow-cyan");
+            document.getElementById("reg-ACC").classList.add("glow-cyan");
+            setSignals(["MEM_READ", "ALU_OP", "REG_LOAD"]);
+
+            document.getElementById("busAddress").classList.add("active-amber");
+            document.getElementById("busAddrVal").textContent =
+              `ENDEREÇO DADO: ${toHex8(operand)}`;
+            document.getElementById("busData").classList.add("active-cyan");
+            document.getElementById("busDataVal").textContent =
+              `OPERANDO B: ${opB} (Mem ➔ ULA)`;
+            document
+              .getElementById("busControl")
+              .classList.add("active-emerald");
+            document.getElementById("busCtrlVal").textContent =
+              `MEM_READ + ALU_${OPCODES[opcode].name}`;
+
+            const msg = `<strong>EXECUÇÃO (${OPCODES[opcode].name}):</strong> Buscou <strong>${opB}</strong> em <span class="mono">${toHex8(operand)}</span> (Cache ${status}). A <strong>ULA</strong> calculou <span class="mono">${opA} ${opcode === 0x3 ? "+" : "-"} ${opB} = ${res}</span> (Flag ZERO=${state.zeroFlag}).`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog(
+              "EXECUTE",
+              `ULA executou ${OPCODES[opcode].name}: ${opA} e ${opB} → Resultado ${res} (ZERO=${state.zeroFlag}).`,
+            );
+          } else if (opcode === 0x6) {
+            // STORE [addr]
+            state.MAR = operand;
+            state.MDR = state.ACC;
+            memoryWrite(state.MAR, state.MDR);
+
+            document.getElementById("reg-MAR").classList.add("glow-amber");
+            document.getElementById("reg-ACC").classList.add("glow-cyan");
+            setSignals(["MEM_WRITE"]);
+
+            document.getElementById("busAddress").classList.add("active-amber");
+            document.getElementById("busAddrVal").textContent =
+              `DESTINO: ${toHex8(operand)}`;
+            document.getElementById("busData").classList.add("active-cyan");
+            document.getElementById("busDataVal").textContent =
+              `GRAVANDO: ${state.MDR} (ACC ➔ Mem)`;
+            document
+              .getElementById("busControl")
+              .classList.add("active-emerald");
+            document.getElementById("busCtrlVal").textContent =
+              "MEM_WRITE (Write-Through)";
+
+            const msg = `<strong>EXECUÇÃO (STORE):</strong> O valor <strong>${state.MDR}</strong> do ACC trafegou pelo Barramento de Dados e foi gravado no endereço <span class="mono">${toHex8(operand)}</span> da Cache L1 e RAM.`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog(
+              "EXECUTE",
+              `STORE gravou ${state.MDR} no endereço ${toHex8(operand)}.`,
+            );
+          } else if (opcode === 0x7) {
+            // OUT 0xF1
+            state.MAR = operand;
+            state.MDR = state.ACC;
+            document.getElementById("outputPortVal").textContent = state.ACC;
+
+            document.getElementById("reg-ACC").classList.add("glow-cyan");
+            setSignals(["IO_OUT"]);
+
+            document.getElementById("busAddress").classList.add("active-amber");
+            document.getElementById("busAddrVal").textContent =
+              `PORTA SAÍDA: ${toHex8(operand)}`;
+            document.getElementById("busData").classList.add("active-cyan");
+            document.getElementById("busDataVal").textContent =
+              `RESULTADO: ${state.ACC} (ACC ➔ Display)`;
+            document
+              .getElementById("busControl")
+              .classList.add("active-emerald");
+            document.getElementById("busCtrlVal").textContent = "IO_OUT";
+
+            const msg = `<strong>EXECUÇÃO (OUT):</strong> O resultado final <strong>${state.ACC}</strong> foi enviado da CPU para o Dispositivo de Saída (Display Digital <span class="mono">0xF1</span>).`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog(
+              "EXECUTE",
+              `OUT 0xF1 exibiu resultado ${state.ACC} no display.`,
+            );
+          } else if (opcode === 0xf) {
+            // HALT
+            state.halted = true;
+            stopAuto();
+            updateStageBanner("NONE");
+            document.getElementById("btnStep").disabled = true;
+            document.getElementById("btnAuto").disabled = true;
+            const msg = `<strong>EXECUÇÃO (HALT):</strong> Instrução de parada alcançada. O ciclo de máquina foi encerrado com sucesso após <strong>${state.clock} ciclos</strong>!`;
+            document.getElementById("explanationText").innerHTML = msg;
+            addLog("HALT", `Programa encerrado com sucesso.`);
+          }
+
+          if (!state.halted) {
+            state.phase = "FETCH";
+          }
+        }
+
+        updateRegistersUI();
+      }
+
+      // Controles de Automação e Reset
+      function startAuto() {
+        if (state.halted || state.autoTimer) return;
+        document.getElementById("btnAuto").disabled = true;
+        document.getElementById("btnStep").disabled = true;
+        document.getElementById("btnPause").disabled = false;
+        const delay =
+          2600 - parseInt(document.getElementById("speedRange").value, 10);
+        state.autoTimer = setInterval(() => {
+          if (state.halted) {
+            stopAuto();
+          } else {
+            stepClock();
+          }
+        }, delay);
+      }
+
+      function stopAuto() {
+        if (state.autoTimer) {
+          clearInterval(state.autoTimer);
+          state.autoTimer = null;
+        }
+        document.getElementById("btnPause").disabled = true;
+        if (!state.halted) {
+          document.getElementById("btnAuto").disabled = false;
+          document.getElementById("btnStep").disabled = false;
+        }
+      }
+
+      function resetSystem(fromSSD = false) {
+        stopAuto();
+        const progKey = document.getElementById("programSelect").value;
+        state.PC = 0;
+        state.MAR = 0;
+        state.MDR = 0;
+        state.IR = 0;
+        state.ACC = 0;
+        state.phase = "FETCH";
+        state.clock = 0;
+        state.halted = false;
+        state.ram = [...PROGRAMS[progKey].memory];
+        state.cache = [
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+          { valid: false, tag: null, value: 0 },
+        ];
+        state.hits = 0;
+        state.misses = 0;
+        state.zeroFlag = 0;
+        state.negFlag = 0;
+        state.decoded = null;
+
+        clearHighlights();
+        updateStageBanner("NONE");
+        updateRegistersUI();
+        renderCache();
+        renderRAM();
+
+        document.getElementById("ucDecodeInfo").textContent =
+          "Aguardando instrução no IR...";
+        document.getElementById("aluOpA").textContent = "0";
+        document.getElementById("aluOpB").textContent = "0";
+        document.getElementById("aluSymbol").textContent = "IDLE";
+        document.getElementById("aluResult").textContent = "0";
+        document.getElementById("flagZero").textContent = "ZERO: 0";
+        document.getElementById("flagZero").classList.remove("active");
+        document.getElementById("flagCarry").textContent = "NEG/CARRY: 0";
+        document.getElementById("flagCarry").classList.remove("active");
+        document.getElementById("outputPortVal").textContent = "--";
+        document.getElementById("cacheLastEvent").textContent = "Pronta";
+        document.getElementById("cacheLastEvent").style.color =
+          "var(--text-muted)";
+        document.getElementById("btnStep").disabled = false;
+        document.getElementById("btnAuto").disabled = false;
+
+        document.getElementById("logList").innerHTML = "";
+        if (fromSSD) {
+          document.getElementById("ssdStatus").textContent =
+            "Bloco Transferido ✓";
+          document.getElementById("ssdStatus").style.color = "var(--emerald)";
+          document.getElementById("explanationText").innerHTML =
+            `<strong>Transferência SSD ➔ RAM concluída:</strong> O bloco do programa <em>"${PROGRAMS[progKey].name}"</em> foi carregado na Memória Principal (0x00–0x0F). Pronto para iniciar o ciclo.`;
+          addLog(
+            "SSD→RAM",
+            `Bloco "${PROGRAMS[progKey].name}" carregado na memória principal.`,
+          );
+        } else {
+          document.getElementById("ssdStatus").textContent = "Imagem Salva";
+          document.getElementById("ssdStatus").style.color =
+            "var(--text-muted)";
+          document.getElementById("explanationText").innerHTML =
+            `Sistema reiniciado. Clique em <strong>"Próximo Passo (Clock)"</strong> para iniciar a busca da primeira instrução em <span class="mono">0x00</span>.`;
+          addLog(
+            "INIT",
+            `Sistema inicializado com "${PROGRAMS[progKey].name}".`,
+          );
+        }
+      }
+
+      // Event Listeners
+      document.getElementById("btnStep").addEventListener("click", stepClock);
+      document.getElementById("btnAuto").addEventListener("click", startAuto);
+      document.getElementById("btnPause").addEventListener("click", stopAuto);
+      document
+        .getElementById("btnReset")
+        .addEventListener("click", () => resetSystem(false));
+      document
+        .getElementById("btnLoadSSD")
+        .addEventListener("click", () => resetSystem(true));
+      document
+        .getElementById("programSelect")
+        .addEventListener("change", () => resetSystem(false));
+      document.getElementById("speedRange").addEventListener("change", () => {
+        if (state.autoTimer) {
+          stopAuto();
+          startAuto();
+        } // recria o timer com o novo intervalo
+      });
+
+      // Inicializa ao abrir
+      window.onload = () => resetSystem(false);
+    </script>
+  </body>
+</html>
